@@ -322,3 +322,66 @@ class TestLoadAndResolveStageConfigs:
         assert config_path is None
         assert len(stage_configs) == 1
         assert "dtype" in stage_configs[0]["engine_args"]
+
+    def test_stage_yaml_respects_explicit_cli_engine_args(self, tmp_path):
+        """CLI engine args should override diffusion stage YAML defaults."""
+        stage_config = tmp_path / "diffusion.yaml"
+        stage_config.write_text(
+            """
+stage_args:
+  - stage_id: 0
+    stage_type: diffusion
+    runtime:
+      devices: "0"
+    engine_args:
+      model_stage: dit
+      distributed_executor_backend: "mp"
+      gpu_memory_utilization: 0.6
+    final_output: true
+    final_output_type: image
+""".strip(),
+            encoding="utf-8",
+        )
+
+        _, stage_configs = load_and_resolve_stage_configs(
+            model="ignored",
+            stage_configs_path=str(stage_config),
+            kwargs={
+                "distributed_executor_backend": "ray",
+                "gpu_memory_utilization": 0.25,
+            },
+        )
+
+        engine_args = stage_configs[0].engine_args
+        assert engine_args.model_stage == "dit"
+        assert engine_args.distributed_executor_backend == "ray"
+        assert engine_args.gpu_memory_utilization == 0.25
+
+    def test_stage_yaml_defaults_survive_none_cli_engine_args(self, tmp_path):
+        """Unset CLI args must not erase diffusion stage YAML defaults."""
+        stage_config = tmp_path / "diffusion.yaml"
+        stage_config.write_text(
+            """
+stage_args:
+  - stage_id: 0
+    stage_type: diffusion
+    runtime:
+      devices: "0"
+    engine_args:
+      model_stage: dit
+      distributed_executor_backend: "mp"
+    final_output: true
+    final_output_type: image
+""".strip(),
+            encoding="utf-8",
+        )
+
+        _, stage_configs = load_and_resolve_stage_configs(
+            model="ignored",
+            stage_configs_path=str(stage_config),
+            kwargs={"distributed_executor_backend": None},
+        )
+
+        engine_args = stage_configs[0].engine_args
+        assert engine_args.model_stage == "dit"
+        assert engine_args.distributed_executor_backend == "mp"

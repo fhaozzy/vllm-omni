@@ -323,11 +323,14 @@ def load_stage_configs_from_yaml(config_path: str, base_engine_args: dict | None
     # Convert any nested dataclass objects to dicts before creating DictConfig
     base_engine_args = _convert_dataclasses_to_dict(base_engine_args)
     base_engine_args = create_config(base_engine_args)
+    # Preserve explicit CLI/runtime overrides without letting unset None values
+    # erase stage YAML defaults during the legacy merge path.
+    explicit_engine_args = {k: v for k, v in _to_dict(base_engine_args).items() if v is not None}
     for stage_arg in stage_args:
-        base_engine_args_tmp = base_engine_args.copy()
+        base_engine_args_tmp = create_config(explicit_engine_args)
         # Update base_engine_args with stage-specific engine_args if they exist
         if hasattr(stage_arg, "engine_args") and stage_arg.engine_args is not None:
-            base_engine_args_tmp = create_config(merge_configs(base_engine_args_tmp, stage_arg.engine_args))
+            base_engine_args_tmp = create_config(merge_configs(stage_arg.engine_args, base_engine_args_tmp))
         stage_type = getattr(stage_arg, "stage_type", "llm")
         if hasattr(stage_arg, "runtime") and stage_arg.runtime is not None and stage_type != "diffusion":
             base_engine_args_tmp.async_chunk = global_async_chunk
